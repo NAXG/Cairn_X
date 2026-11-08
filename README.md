@@ -2,6 +2,7 @@
 
 ### FGS 图驱动的通用问题求解引擎
 
+<img width="1177" height="152" alt="image" src="https://github.com/user-attachments/assets/94d9f779-0e34-47e9-82e6-9689a423faa1" />
 
 
 ## 架构
