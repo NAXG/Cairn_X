@@ -86,11 +86,11 @@ function makeGetGraphTool(
 	projectId: string,
 	worker: string,
 ): AgentTool<typeof graphReadSchema> {
-	return markCairnTool<AgentTool<typeof graphReadSchema>>({
+	return markCairnTool<typeof graphReadSchema>({
 		name: "get_graph",
 		label: "Get Graph",
 		description:
-			"Read the FGS planning graph. Start with view=planning and follow next_cursor until " +
+			"Read the FGS planning graph. Call view=planning directly and follow next_cursor until " +
 			"required_complete=true before mutations. Use view=section for history/search and view=record " +
 			"for full records. frontier.hints is persistent human guidance. History lists recent IDs; " +
 			"history_truncated=true means more are available in view=section. Records already rendered " +

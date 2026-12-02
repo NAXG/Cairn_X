@@ -14,6 +14,21 @@ Decide 保留执行结果状态的解释，因为它需要判断这些返回数�
 项目 `finding_schema` 保留在任务消息中，不动态扩展工具参数；`data_json` 仍由
 服务端按项目契约校验。模型可见 schema 不能替代租约、权限和业务状态校验。
 
+## Codemode
+
+Decide 和 Execute 都装配 PI 自带的 `codemode` 工具：模型写一段 JavaScript，在
+QuickJS 沙箱里用 `await tools.<name>(args)` 调用本会话已装配的工具，只有脚本输出
+（`text()` / `return` / `console`）回到模型上下文。脚本自行决定返回哪些结果。
+
+- 直调和嵌套调用都执行参数校验和会话权限检查。Cairn 工具在业务拒绝时标记失败。
+  Decide 必须直接调用 `get_graph` 的 `planning` 视图，以便模型收到推进读图水位的内容。
+- 嵌套调用的名字、参数摘要、状态和耗时记录在该次工具结果的 `nestedCalls` 上并随轨迹落盘；
+  但只有工具结果主体会带 `[event seq=N]`，脚本内部调用不单独分配事件序号，
+  引用证据时要按主体结果说明。
+- 同一会话中的后续脚本可以用 `load()` 读取成功脚本用 `store()` 写入的值。Decide 会将这些条目写入会话文件，Execute 只在当前会话内存中保留。新活动使用新会话。
+- 不开放 `models`：控制面只代理一个 chat 端点，没有 classifier / image 凭据。
+- 收尾阶段拒绝调用 `codemode`。Execute 本地接受 `submit_result` 后，新调用只允许 `submit_result` 重试。
+
 ## 事实提交
 
 `submit_fact`、Worker `/internal/executions/:id/facts` 和项目 `/projects/:id/facts`
@@ -52,10 +67,10 @@ Execute 首条任务消息携带完整 schema，与 Step 和来源事实并列�
 
 ## 工具错误语义
 
-Cairn 自有工具返回 `details.error=true` 时，会通过 PI 的 `afterToolCall` 钩子设置
-`isError=true`，并把正确状态传给原有插件结果钩子。模型仍收到原始可读错误，并可
-修正参数重试；插件的内容、details、usage 等覆盖保持生效，但不能将已经发生的
-Cairn 失败标成成功。PI 原生工具和插件自有工具沿用原有结果语义。
+Cairn 自有工具返回 `details.error=true` 时也设置 PI 的 `isError=true`，让直接调用和
+脚本内的调用都以失败状态进入插件结果钩子。直接调用的 `afterToolCall` 还会保留已发生的
+失败，即使插件返回成功覆盖。嵌套调用使用 PI 的扩展结果规则。模型仍可读取错误并修正参数重试。
+PI 原生工具和插件自有工具沿用原有结果语义。
 
 历史 Cairn 轨迹中，即使 PI 曾记录 `isError=false`，digest 也会读取显式的
 `details.error=true`；此兼容只针对旧 Cairn 工具名，不从正文中的 ERROR 等字样推断失败。

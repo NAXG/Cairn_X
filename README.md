@@ -22,6 +22,8 @@ Cairn_X 把任务建模为**面向目标的状态空间搜索**，将事实、�
 - **Decide**（串行）：只拥有操作 FGS 图的工具——增删/废弃/调优先级 Step、增删 Sub Goal、判定目标达成。每次触发都是干净上下文。
 - **Execute**：拥有改变世界状态的工具（`read/bash/edit/write`）与写图工具——`submit_fact`（探索中确认的事实**实时**写入图，不攒到结束）、`submit_finding`（固化成果）、`submit_result`（提交结构化交付）。
 
+两类活动都装配 PI 自带的 `codemode`：模型写一段 JavaScript 在 QuickJS 沙箱里用 `await tools.<name>(args)` 批量调用本会话的工具，只有脚本输出回到上下文。脚本内的调用走同一条工具管线（参数校验、权限闸门、用量归集），收尾闸门同样适用。细节见[工具契约说明](docs/agent-tool-contracts.md)。
+
 Agent Loop 基于进程内 PI 库（[pi](https://github.com/earendil-works/pi)，npm `@earendil-works/pi-*`）运行，不依赖任何外部 CLI；模型端点只要 OpenAI/Anthropic 兼容即可，Decide 与 Execute 可用不同模型。
 
 ```

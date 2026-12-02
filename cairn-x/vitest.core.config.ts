@@ -9,6 +9,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
 	test: {
 		include: [
+			"tests/server/codemode-gate.test.ts",
 			"tests/server/usage.test.ts",
 			"tests/server/usage-backfill.test.ts",
 			"tests/server/digest.test.ts",

@@ -10,7 +10,11 @@ import { createApp } from "../../src/server/app.js";
 import { testConfig } from "../orchestrator/helpers.js";
 import { serve } from "@hono/node-server";
 import { createConfiguredSession } from "../../src/control/session.js";
-import { createAssistantMessageEventStream, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
+import {
+	createAssistantMessageEventStream,
+	getCurrentSystemPrompt,
+	getCurrentTools,
+} from "@earendil-works/pi-ai";
 import { randomUUID } from "node:crypto";
 function setup(apiToken: string | null = "machine") {
 	const root = mkdtempSync(path.join(tmpdir(), "cairn-config-"));
@@ -344,6 +348,7 @@ test.each(["off", "max"] as const)(
 		expect(start.status).toBe(200);
 		const { snapshot, token } = (await start.json()) as any;
 		const runtime = await control.models.runtime(snapshot.provider);
+		let codemodeSchemas: object[] = [];
 		runtime.registerProvider(snapshot.provider.sdk_id, {
 			baseUrl: "http://faux",
 			api: "openai-completions",
@@ -355,6 +360,9 @@ test.each(["off", "max"] as const)(
 			streamSimple: (model, context, options) => {
 				expect(options?.reasoning).toBe(thinking === "off" ? undefined : thinking);
 				expect(model.thinkingLevelMap).toEqual({ max: "high" });
+				codemodeSchemas = getCurrentTools(context.messages)
+					.filter((tool) => tool.name === "codemode")
+					.map((tool) => tool.parameters);
 				// 0.86 起 provider 收到 TranscriptContext：系统提示词折进 messages。
 				expect(getCurrentSystemPrompt(context.messages)).toContain("waiting_on");
 				const stream = createAssistantMessageEventStream();
@@ -397,7 +405,9 @@ test.each(["off", "max"] as const)(
 			try {
 				await session.agent.prompt({ role: "user", content: "Test", timestamp: Date.now() });
 				expect(session.usage().output_tokens).toBe(2);
+				expect(codemodeSchemas).toMatchObject([{ required: ["code"] }]);
 				expect(control.store.readSnapshot(snapshot.id)!.final_prompt).toContain("waiting_on");
+				expect(control.store.readSnapshot(snapshot.id)!.tools).toContain("codemode");
 			} finally {
 				session.dispose();
 			}

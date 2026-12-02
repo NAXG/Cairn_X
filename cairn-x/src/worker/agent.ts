@@ -306,6 +306,7 @@ export async function runWorkerExecution(
 	let worldToolsDispose: (() => Promise<void>) | undefined;
 	let returned: WorkerRunResult | undefined;
 	const resultCollector = new ExecutionResultCollector(() => run?.requestStop());
+	let harvestGate: ReturnType<typeof makeHarvestGate> | undefined;
 
 	/**
 	 * 给每个返回路径补上轨迹丢行数。stop() 可能继续 flush 或统计关闭时
@@ -378,6 +379,11 @@ export async function runWorkerExecution(
 			nextEventSeq: () => pump.peekNextSeq(),
 			logger,
 		});
+		run.setToolGate((name) => {
+			if (resultCollector.result !== null && name !== "submit_result")
+				return "The step result has been accepted. End the step now.";
+			return harvestGate?.(name);
+		});
 
 		pump.start();
 		lease.start();
@@ -430,14 +436,10 @@ export async function runWorkerExecution(
 		// 探索失败（含超时、含端点中途故障）也要跑：收割的契约就是"提交已确认
 		// 但尚未提交的事实"，而探索被中断时正是最需要抢救这些事实的时刻。
 		// 端点整体不可用时收割的模型调用会很快失败，代价有 harvest_timeout 兜底。
-		run.setToolGate(
-			makeHarvestGate({
-				allowBash: !task.configuration.profile.tools.includes("read"),
-				builtinToolNames: [...graphTools, ...benchmarkTools, ...worldTools].map(
-					(tool) => tool.name,
-				),
-			}),
-		);
+		harvestGate = makeHarvestGate({
+			allowBash: !task.configuration.profile.tools.includes("read"),
+			builtinToolNames: [...graphTools, ...benchmarkTools, ...worldTools].map((tool) => tool.name),
+		});
 		const harvest = await runAgent({
 			run,
 			signal: runSignal,

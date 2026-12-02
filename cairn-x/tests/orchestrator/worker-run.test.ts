@@ -191,9 +191,55 @@ test(
 		const executionView = await server.client.getExecution(EXECUTION);
 		expect(executionView.ok).toBe(true);
 		expect(executionView.data?.status).toBe("succeeded");
+		expect(server.control.store.readSnapshot(EXECUTION)?.tools).toContain("codemode");
 		// 用量遥测经执行协议落库。
 		expect(project.usage.execute.cache_write_tokens).toBeGreaterThan(0);
 		expect(faux.state.callCount).toBeGreaterThanOrEqual(2);
+	},
+);
+
+test(
+	"codemode scripts call the session's tools through the tool pipeline",
+	{ timeout: 60_000 },
+	async () => {
+		const { run } = await setup([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("codemode", {
+						code: 'const receipt = await tools.submit_fact({ confidence: "observed", description: "nested fact via codemode" });\nreturn String(receipt).slice(0, 60);',
+					}),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage(
+				[
+					fauxToolCall("codemode", {
+						code: [
+							'await tools.submit_result({ schema_version: 1, task_status: "satisfied", summary: "Final", unresolved: [] });',
+							'await tools.submit_fact({ confidence: "observed", description: "late fact after result" });',
+						].join("\n"),
+					}),
+				],
+				{ stopReason: "toolUse" },
+			),
+		]);
+
+		const { projectId, outcome, server } = await run();
+		expect(outcome).toBe("success");
+		// 嵌套调用真的执行了工具：事实经执行协议落库。
+		const project = await inspectClientProject(server.client, projectId);
+		expect(project.facts.some((f) => f.description.includes("nested fact via codemode"))).toBe(
+			true,
+		);
+		expect(project.facts.some((f) => f.description === "late fact after result")).toBe(false);
+		// 只有脚本输出回到模型，且结果带 PI 的完成头。
+		const lines = (
+			server.db
+				.prepare("SELECT line FROM execution_events WHERE execution_id = ?")
+				.all(EXECUTION) as Array<{ line: string }>
+		).map((r) => r.line);
+		expect(lines.some((l) => l.includes("Script completed"))).toBe(true);
+		expect(lines.some((l) => l.includes("The step result has been accepted."))).toBe(true);
 	},
 );
 
@@ -447,6 +493,7 @@ test("harvest gate policy: read stays open, world mutators and target-container 
 	expect(harvestToolGate("benchmark_status")).toBeUndefined();
 	expect(harvestToolGate("benchmark_submit_flag")).toBeUndefined();
 	expect(harvestToolGate("benchmark_hint")).toBe(HARVEST_GATE_REASON);
+	expect(harvestToolGate("codemode")).toBe(HARVEST_GATE_REASON);
 	// 会产生世界动作的：世界工具与共享靶机重建。
 	for (const name of ["bash", "edit", "write", "benchmark_reset"]) {
 		expect(harvestToolGate(name)).toBe(HARVEST_GATE_REASON);

@@ -22,7 +22,14 @@ export function toolSchema<S extends z.ZodType>(input: S) {
 // keep their own result semantics, even if they use a details.error field.
 const cairnTools = new WeakSet<object>();
 
-export function markCairnTool<T extends object>(tool: T): T {
+export function markCairnTool<TParameters extends object>(
+	tool: AgentTool<TParameters>,
+): AgentTool<TParameters> {
+	const execute = tool.execute.bind(tool);
+	tool.execute = async (...args) => {
+		const result = await execute(...args);
+		return hasToolError(result.details) ? { ...result, isError: true } : result;
+	};
 	cairnTools.add(tool);
 	return tool;
 }
@@ -75,7 +82,7 @@ export function makeTool<TParameters extends TSchema>(
 	parameters: TParameters,
 	execute: (params: Static<TParameters>, toolCallId: string) => Promise<AgentToolResult<unknown>>,
 ): AgentTool<TParameters> {
-	return markCairnTool<AgentTool<TParameters>>({
+	return markCairnTool<TParameters>({
 		name,
 		label,
 		description: descriptionText,

@@ -7,6 +7,8 @@ import {
 	SessionManager,
 	createAgentSessionServices,
 	createAgentSessionFromServices,
+	createCodemodeExtension,
+	type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
@@ -327,6 +329,24 @@ export async function createConfiguredSession(options: {
 		},
 		retry: { enabled: false },
 	});
+	// 工具闸门走扩展的 tool_call 处理器：直调与 codemode 脚本内的嵌套调用都经
+	// `_beforeToolCall`，因此一张闸门同时管住两条路径（直接覆盖 agent.beforeToolCall
+	// 只能拦住直调）。
+	let toolGate: ToolGate | null = null;
+	const gateExtension: ExtensionFactory = (pi) => {
+		pi.on("tool_call", async (event) => {
+			if (
+				snapshot.role === "decide" &&
+				event.parentToolCallId &&
+				event.toolName === "get_graph" &&
+				event.input.view === "planning"
+			) {
+				return { block: true, reason: "Call get_graph with view=planning directly." };
+			}
+			const reason = toolGate?.(event.toolName);
+			return reason === undefined ? undefined : { block: true, reason, terminate: true };
+		});
+	};
 	const services = await createAgentSessionServices({
 		cwd: options.sessionCwd ?? options.workspace,
 		agentDir: options.pluginDirectory ?? agentDir,
@@ -341,13 +361,17 @@ export async function createConfiguredSession(options: {
 			// 任何一段被发现进来都会让「系统提示词逐字节稳定」的缓存不变量失效。
 			noSkills: true,
 			noExtensions: true,
+			// PI 自带的 codemode 扩展：脚本经 ctx.executeTool 调用本会话已装配的工具，
+			// 走同一条工具管线（校验、beforeToolCall 闸门、用量归集）。
+			// 不开放 models：控制面只代理一个 chat 端点，没有 classifier/image 凭据。
+			extensionFactories: [createCodemodeExtension({ models: false }), gateExtension],
 			additionalExtensionPaths: pluginExtensions,
 			additionalSkillPaths: pluginSkills,
 			appendSystemPromptOverride: () => [],
 		},
 		resourceLoaderReloadOptions: { resolveProjectTrust: async () => true },
 	});
-	const tools = [...options.tools];
+	const tools = options.tools;
 	const extensionToolNames =
 		options.pluginDirectory === undefined
 			? []
@@ -391,6 +415,8 @@ export async function createConfiguredSession(options: {
 		// `tools` as an allow-list.
 		tools: [
 			...tools.map((t) => t.name),
+			// 扩展注册的 codemode 默认不激活；进入允许清单才会声明给模型。
+			"codemode",
 			...(options.pluginDirectory === undefined ? [] : extensionToolNames),
 			...(options.pluginDirectory === undefined ||
 			services.resourceLoader.getSkills().skills.length === 0
@@ -457,25 +483,13 @@ export async function createConfiguredSession(options: {
 	//
 	// - finishTurn：置位后循环在**回合边界**退出（当前回合的工具照常
 	//   执行完），不需要 steer 被采纳，也不需要 abort 硬杀。
-	// - beforeToolCall：闸门命中时返回 {block, reason, terminate}，工具不执行、
-	//   模型收到一条 error 工具结果，且本批全被拦时该回合直接收尾。
-	//
-	// 框架为扩展装的 beforeToolCall 必须**包住**而不是覆盖 —— session 只在会话
-	// 构造时安装一次（agent-session.js 的 _installAgentToolHooks），直接赋值会
-	// 静默废掉扩展的 tool_call 拦截。
-	let toolGate: ToolGate | null = null;
+	// - tool_call（gateExtension）：闸门命中时返回 {block, reason, terminate}，
+	//   工具不执行、模型收到一条 error 工具结果，且本批全被拦时该回合直接收尾。
+	//   闸门装在扩展层而不是 agent.beforeToolCall，才能同时拦住 codemode 脚本的嵌套调用。
 	let stopRequested = false;
-	const extensionBeforeToolCall = session.agent.beforeToolCall;
-	// PI marks a normally returned result as successful, even with details.error=true.
-	// Normalize only our tools before extensions, persistence and model feedback.
+	// Cairn tools mark business failures before either tool pipeline. Keep direct-call
+	// normalization so plugin overrides cannot turn a Cairn failure into success.
 	session.agent.afterToolCall = createCairnToolResultHook(tools, session.agent.afterToolCall);
-	session.agent.beforeToolCall = async (context, signal) => {
-		const reason = toolGate?.(context.toolCall.name);
-		if (reason !== undefined) {
-			return { block: true, reason, terminate: true };
-		}
-		return extensionBeforeToolCall ? await extensionBeforeToolCall(context, signal) : undefined;
-	};
 	session.agent.finishTurn = async (turn) => {
 		// finishTurn 也会收到错误和中止回合；旧的 shouldStopAfterTurn 只处理
 		// 正常回合，保留这个守卫以维持原有收尾语义。
