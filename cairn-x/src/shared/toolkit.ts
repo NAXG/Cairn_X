@@ -8,7 +8,7 @@
  */
 
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
-import { Type, type Static, type TSchema } from "@earendil-works/pi-ai";
+import { Type, type Static, type TSchema } from "typebox";
 import { z } from "zod";
 
 /** 从权威契约生成模型可见的工具参数，避免手写第二份校验规则。 */
@@ -80,6 +80,7 @@ export function makeTool<TParameters extends TSchema>(
 		label,
 		description: descriptionText,
 		parameters,
-		execute: async (toolCallId, params) => execute(params, toolCallId),
+		// PI validates the schema before calling execute, but only infers common TypeBox kinds.
+		execute: async (toolCallId, params) => execute(params as Static<TParameters>, toolCallId),
 	});
 }

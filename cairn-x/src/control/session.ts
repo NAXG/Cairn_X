@@ -112,7 +112,7 @@ export async function createConfiguredSession(options: {
 	/** Frozen PI plugin release directory for this activity, if any. */
 	pluginDirectory?: string;
 	variables: Record<string, string | number>;
-	tools: AgentTool[];
+	tools: AgentTool<any>[];
 	stepId?: string;
 	/** 会话 cwd：SDK 会把它拼进系统提示词末尾，逐执行变化会打短缓存尾。缺省用 workspace。 */
 	sessionCwd?: string;

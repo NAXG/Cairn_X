@@ -80,8 +80,8 @@ test("session export renders standalone inline HTML with safe headers", async ()
 	expect(res.headers.get("x-frame-options")).toBe("DENY");
 	const html = await res.text();
 	expect(html).toContain("<title>Session Export</title>");
-	// pi-web 的迭代化补丁已应用（深链防护）。
-	expect(html).toContain("const stack = [root];");
+	// PI 模板以迭代后序遍历标记深层会话的活跃分支。
+	expect(html.includes("const postOrder = [];")).toBe(true);
 	// 会话数据以 base64 JSON 内嵌在 #session-data 中。
 	const data = exportedData(html);
 	expect(JSON.stringify(data.entries)).toContain("你好 cairn-export");

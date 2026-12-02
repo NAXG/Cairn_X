@@ -11,7 +11,7 @@
  */
 
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { randomUUID } from "node:crypto";
 
 import { BashSession } from "./bashsession.js";

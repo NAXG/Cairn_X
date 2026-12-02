@@ -1,4 +1,4 @@
-import { Type, type Static } from "@earendil-works/pi-ai";
+import { Type, type Static } from "typebox";
 const graphSection = Type.Union(
 	["facts", "goals", "steps", "hints", "findings", "routes"].map((value) => Type.Literal(value)),
 );

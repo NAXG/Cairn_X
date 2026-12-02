@@ -14,7 +14,7 @@ import { graphReadSchema } from "../../shared/graph-tool-schemas.js";
  */
 
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { canonicalMutation } from "../../shared/mutation-key.js";
@@ -162,7 +162,11 @@ const goalSchema = {
 	},
 };
 
-function decideTools(client: FgsClient, projectId: string, options: GraphToolOptions): AgentTool[] {
+function decideTools(
+	client: FgsClient,
+	projectId: string,
+	options: GraphToolOptions,
+): AgentTool<any>[] {
 	const worker = options.worker;
 	const uncertain = new Map<string, string>();
 	const inFlight = new Map<string, Promise<ApiResult<unknown>>>();

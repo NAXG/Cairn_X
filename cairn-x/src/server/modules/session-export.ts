@@ -5,11 +5,7 @@
  *
  * 渲染复用 @earendil-works/pi-coding-agent 内置的 export-html 模块，
  * 与 pi TUI 的 /export 命令同一份模板，因此任何 PI 会话文件都能导出。
- *
- * 深链防护：PI 模板里 sortChildren/mapNodes/markActive 是递归实现，
- * 超长线性会话（数千条）会爆调用栈。这里沿用 pi-web 的迭代化补丁；
- * 与 pi-web 的区别是补丁容错——模板随 PI 版本变化导致匹配不到时跳过
- * 该补丁（降级为未修补页面），而不是让整个导出失败。
+ * PI 的导出模板以迭代方式遍历会话树，支持深层会话。
  */
 import { randomUUID } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
@@ -21,7 +17,6 @@ import { Hono } from "hono";
 import type { Db } from "../db.js";
 import { ApiError } from "../core/base.js";
 import { getProjectOr404 } from "../core/project-guards.js";
-import { consoleLogger } from "../../shared/logger.js";
 
 // 与 modules/sessions.ts 一致：decide-<ts>.jsonl / execute-<step>-a<n>-<ts>.jsonl。
 import { SESSION_FILE_PATTERN } from "../../contracts/transcripts.js";
@@ -50,111 +45,6 @@ async function loadExporter(): Promise<ExportHtmlModule> {
 	}
 }
 
-/**
- * 把带缩进的多行字面量转成精确正则（每行行首的空格数固定，
- * 行内容转义），这样同一模板在不同嵌入缩进（PI 版本/打包差异）下都能匹配。
- */
-function toIndentRegex(search: string): RegExp {
-	const body = search
-		.split("\n")
-		.map((line) => {
-			const m = /^( +)(.*)$/.exec(line);
-			if (!m) return line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-			return "[ ]{" + m[1].length + "}" + m[2].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		})
-		.join("\\n");
-	return new RegExp(body);
-}
-
-function replaceOptional(
-	source: string,
-	name: string,
-	search: string,
-	replacement: string,
-): string {
-	const re = toIndentRegex(search);
-	const matches = source.match(new RegExp(re.source, "g")) ?? [];
-	if (matches.length !== 1) {
-		consoleLogger.warn(`session-export: skip patch ${name} (${matches.length} matches)`);
-		return source;
-	}
-	return source.replace(re, replacement);
-}
-
-function patchExportHtml(html: string): string {
-	html = replaceOptional(
-		html,
-		"sortChildren",
-		`        function sortChildren(node) {
-          node.children.sort((a, b) =>
-            new Date(a.entry.timestamp).getTime() - new Date(b.entry.timestamp).getTime()
-          );
-          node.children.forEach(sortChildren);
-        }`,
-		`        function sortChildren(root) {
-          const stack = [root];
-          while (stack.length) {
-            const node = stack.pop();
-            node.children.sort((a, b) =>
-              new Date(a.entry.timestamp).getTime() - new Date(b.entry.timestamp).getTime()
-            );
-            for (let i = node.children.length - 1; i >= 0; i--) {
-              stack.push(node.children[i]);
-            }
-          }
-        }`,
-	);
-	html = replaceOptional(
-		html,
-		"mapNodes",
-		`          function mapNodes(node) {
-            treeNodeMap.set(node.entry.id, node);
-            node.children.forEach(mapNodes);
-          }
-          tree.forEach(mapNodes);`,
-		`          const stack = [...tree].reverse();
-          while (stack.length) {
-            const node = stack.pop();
-            treeNodeMap.set(node.entry.id, node);
-            for (let i = node.children.length - 1; i >= 0; i--) {
-              stack.push(node.children[i]);
-            }
-          }`,
-	);
-	html = replaceOptional(
-		html,
-		"markActive",
-		`        function markActive(node) {
-          let has = activePathIds.has(node.entry.id);
-          for (const child of node.children) {
-            if (markActive(child)) has = true;
-          }
-          containsActive.set(node, has);
-          return has;
-        }`,
-		`        function markActive(root) {
-          const stack1 = [root];
-          const stack2 = [];
-          while (stack1.length) {
-            const node = stack1.pop();
-            stack2.push(node);
-            for (const child of node.children) {
-              stack1.push(child);
-            }
-          }
-          while (stack2.length) {
-            const node = stack2.pop();
-            let has = activePathIds.has(node.entry.id);
-            for (const child of node.children) {
-              if (containsActive.get(child)) has = true;
-            }
-            containsActive.set(node, has);
-          }
-        }`,
-	);
-	return html;
-}
-
 function contentDisposition(fileName: string, inline: boolean): string {
 	const fallback = fileName.replace(/[^\x20-\x7E]|["\\;\r\n]/g, "_") || "session.html";
 	const disposition = inline ? "inline" : "attachment";
@@ -173,7 +63,7 @@ async function exportSessionFile(filePath: string, inline: boolean): Promise<Res
 	let html: string;
 	try {
 		await exportFromFile(filePath, { outputPath });
-		html = patchExportHtml(readFileSync(outputPath, "utf8"));
+		html = readFileSync(outputPath, "utf8");
 	} finally {
 		rmSync(outputPath, { force: true });
 	}

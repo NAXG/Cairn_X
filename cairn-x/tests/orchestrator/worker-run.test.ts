@@ -192,7 +192,7 @@ test(
 		expect(executionView.ok).toBe(true);
 		expect(executionView.data?.status).toBe("succeeded");
 		// 用量遥测经执行协议落库。
-		expect(project.usage.execute.input_tokens).toBeGreaterThan(0);
+		expect(project.usage.execute.cache_write_tokens).toBeGreaterThan(0);
 		expect(faux.state.callCount).toBeGreaterThanOrEqual(2);
 	},
 );

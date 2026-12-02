@@ -297,8 +297,8 @@ test(
 		expect(project.steps.every((s) => s.creator !== "orchestrator")).toBe(true);
 		expect(project.goals.find((g) => g.id === "goal")!.status).toBe("achieved");
 		// 两种 activity 都记录了用量。
-		expect(project.usage.execute.input_tokens).toBeGreaterThan(0);
-		expect(project.usage.decide.input_tokens).toBeGreaterThan(0);
+		expect(project.usage.execute.cache_write_tokens).toBeGreaterThan(0);
+		expect(project.usage.decide.cache_write_tokens).toBeGreaterThan(0);
 		if (realDocker) {
 			expect(
 				execFileSync("docker", ["ps", "-aq", "--filter", `name=${E2E_CONTAINER_PREFIX}`], {

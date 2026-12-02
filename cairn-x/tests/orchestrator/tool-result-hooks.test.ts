@@ -4,8 +4,8 @@ import {
 	fauxAssistantMessage,
 	fauxProvider,
 	fauxToolCall,
-	Type,
 } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { expect, test, vi } from "vitest";
 import { createCairnToolResultHook } from "../../src/shared/tool-result-hooks.js";
 import { makeTool, toolResult } from "../../src/shared/toolkit.js";

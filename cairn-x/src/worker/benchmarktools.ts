@@ -13,7 +13,7 @@
  */
 
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 
 import type { ExecutionBenchmarkContext } from "../contracts/execution.js";
 import type { WorkerClient } from "./client.js";

@@ -100,14 +100,14 @@ test("adjusts the graph through its tools and records decide usage", async () =>
 	const created = after.steps.find((s) => s.description === "probe the service");
 	expect(created).toBeDefined();
 	expect(created!.creator).toBe(WORKER);
-	expect(after.usage.decide.input_tokens).toBeGreaterThan(0);
+	expect(after.usage.decide.cache_write_tokens).toBeGreaterThan(0);
 	// 用量带上产生它的会话轨迹文件名：控制端据此做幂等，也据此在丢账时补账。
 	const flushed = server.db
 		.prepare("SELECT * FROM usage_events WHERE project_id = ? AND activity = 'decide'")
-		.get(projectId) as { source_file: string; input_tokens: number };
+		.get(projectId) as { source_file: string; cache_write_tokens: number };
 	expect(flushed.source_file).toMatch(/^decide-.*\.jsonl$/);
 	expect(existsSync(path.join(dataRoot, projectId, "sessions", flushed.source_file))).toBe(true);
-	expect(flushed.input_tokens).toBe(after.usage.decide.input_tokens);
+	expect(flushed.cache_write_tokens).toBe(after.usage.decide.cache_write_tokens);
 });
 
 test("a decide round whose usage report fails is recovered from its session file", async () => {
@@ -140,7 +140,13 @@ test("a decide round whose usage report fails is recovered from its session file
 	expect(backfillDecideUsage(server.db, projectId, dataRoot)).toBe(1);
 	const recovered = server.db
 		.prepare("SELECT * FROM usage_events WHERE project_id = ?")
-		.get(projectId) as { source_file: string; input_tokens: number; output_tokens: number };
+		.get(projectId) as {
+		source_file: string;
+		input_tokens: number;
+		output_tokens: number;
+		cache_read_tokens: number;
+		cache_write_tokens: number;
+	};
 	const lines = readFileSync(
 		path.join(dataRoot, projectId, "sessions", recovered.source_file),
 		"utf8",
@@ -153,12 +159,16 @@ test("a decide round whose usage report fails is recovered from its session file
 			(total, usage) => ({
 				input: total.input + usage.input,
 				output: total.output + usage.output,
+				cacheRead: total.cacheRead + usage.cache_read,
+				cacheWrite: total.cacheWrite + usage.cache_write,
 			}),
-			{ input: 0, output: 0 },
+			{ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		);
 	expect(recovered.input_tokens).toBe(expected.input);
 	expect(recovered.output_tokens).toBe(expected.output);
-	expect(recovered.input_tokens).toBeGreaterThan(0);
+	expect(recovered.cache_read_tokens).toBe(expected.cacheRead);
+	expect(recovered.cache_write_tokens).toBe(expected.cacheWrite);
+	expect(recovered.cache_write_tokens).toBeGreaterThan(0);
 	// 幂等：再补一次不会重复计数。
 	expect(backfillDecideUsage(server.db, projectId, dataRoot)).toBe(0);
 });

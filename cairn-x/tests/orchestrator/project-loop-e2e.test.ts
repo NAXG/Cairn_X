@@ -116,6 +116,6 @@ test(
 			true,
 		);
 		expect(project.steps.find((s) => s.id === sid)!.result?.produced.fact_ids).toHaveLength(1);
-		expect(project.usage.execute.input_tokens).toBeGreaterThan(0);
+		expect(project.usage.execute.cache_write_tokens).toBeGreaterThan(0);
 	},
 );
